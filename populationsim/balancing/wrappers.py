@@ -6,6 +6,20 @@ from populationsim.balancing.simul_balancer import SimultaneousListBalancer
 from populationsim.balancing.constants import DEFAULT_MAX_ITERATIONS
 
 
+def get_max_household_weight(
+    max_expansion_factor, total_households, incidence_df
+):
+    if not max_expansion_factor:
+        return None
+
+    sample_count = (
+        incidence_df["group_size"].sum()
+        if "group_size" in incidence_df
+        else len(incidence_df)
+    )
+    return max_expansion_factor * float(total_households) / sample_count
+
+
 def do_balancing(
     control_spec,
     total_hh_control_col,
@@ -19,6 +33,7 @@ def do_balancing(
     use_hard_constraints,
     use_numba,
     numba_precision,
+    max_household_weight=None,
 ):
 
     # incidence table should only have control columns
@@ -83,13 +98,24 @@ def do_balancing(
             ub_ratio = np.clip(ub_ratio, a_max=max_expansion_factor, a_min=None)
 
         ub_weights = initial_weights * ub_ratio
+        hard_upper_bound = None
+        if use_hard_constraints:
+            hard_upper_bound = max_household_weight
+            if hard_upper_bound is None:
+                hard_upper_bound = (
+                    max_expansion_factor
+                    * float(number_of_households)
+                    / len(initial_weights)
+                )
 
         if absolute_upper_bound:
-            ub_weights = (
-                ub_weights.round().clip(upper=absolute_upper_bound, lower=1).astype(int)
-            )
+            ub_weights = ub_weights.round().clip(upper=absolute_upper_bound, lower=1)
         else:
-            ub_weights = ub_weights.round().clip(lower=1).astype(int)
+            ub_weights = ub_weights.round().clip(lower=1)
+
+        if hard_upper_bound is not None:
+            ub_weights = ub_weights.clip(upper=hard_upper_bound)
+        ub_weights = ub_weights.astype(int)
 
     elif absolute_upper_bound:
         ub_weights = (

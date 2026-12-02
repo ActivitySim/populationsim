@@ -5,12 +5,13 @@ import logging
 
 import pandas as pd
 
-from populationsim.balancing import do_simul_balancing
+from populationsim.balancing import do_simul_balancing, get_max_household_weight
 from populationsim.integerizing import (
     do_no_integerizing,
     do_simul_integerizing,
     do_sequential_integerizing,
 )
+from populationsim.integerizing.wrappers import cap_household_weights
 from populationsim.core import inject, config
 from populationsim.core.helper import (
     get_control_table,
@@ -193,6 +194,15 @@ def sub_balancing(settings, crosswalk, control_spec, incidence_table):
 
     parent_controls_df = get_control_table(parent_geography)
     sub_controls_df = get_control_table(geography)
+    max_household_weight = (
+        get_max_household_weight(
+            settings.get("max_expansion_factor"),
+            get_control_table(seed_geography)[total_hh_control_col].sum(),
+            incidence_df,
+        )
+        if settings.get("USE_HARD_CONSTRAINTS", False)
+        else None
+    )
 
     weights_df = get_weight_table(parent_geography)
     assert weights_df is not None
@@ -219,6 +229,7 @@ def sub_balancing(settings, crosswalk, control_spec, incidence_table):
         parent_ids = parent_controls_df.index.intersection(parent_ids)
 
         num_parent_ids = len(parent_ids)
+        seed_integer_weights_list = []
         for idx, parent_id in enumerate(parent_ids, start=1):
 
             logger.info(
@@ -263,7 +274,27 @@ def sub_balancing(settings, crosswalk, control_spec, incidence_table):
             for z in parent_geography_ids.index:
                 zone_weights_df[z] = parent_geography_ids[z]
 
-            integer_weights_list.append(zone_weights_df)
+            seed_integer_weights_list.append(zone_weights_df)
+
+        if seed_integer_weights_list:
+            seed_integer_weights_df = pd.concat(seed_integer_weights_list)
+            if max_household_weight is not None and not NO_INTEGERIZATION_EVER:
+                household_id_col = settings.get("household_id_col")
+                seed_float_weights = (
+                    seed_integer_weights_df.pivot(
+                        index=household_id_col,
+                        columns=geography,
+                        values="balanced_weight",
+                    )
+                    .fillna(0)
+                )
+                seed_integer_weights_df = cap_household_weights(
+                    seed_integer_weights_df,
+                    seed_float_weights,
+                    geography,
+                    max_household_weight,
+                )
+            integer_weights_list.append(seed_integer_weights_df)
 
     integer_weights_df = pd.concat(integer_weights_list)
 

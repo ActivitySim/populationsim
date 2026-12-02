@@ -139,6 +139,105 @@ def reshape_result(
     return integer_weights_df
 
 
+def cap_household_weights(
+    integerized_weights_df,
+    float_weights,
+    sub_geography,
+    max_household_weight,
+):
+    """Reallocate zone-level round-ups without exceeding the household weight cap."""
+    from ortools.graph.python import min_cost_flow
+
+    household_id_col = float_weights.index.name
+    zone_ids = list(float_weights.columns)
+    float_values = float_weights.to_numpy(dtype=np.float64)
+    floor_values = np.floor(float_values).astype(np.int64)
+    integer_values = (
+        integerized_weights_df.pivot(
+            index=household_id_col,
+            columns=sub_geography,
+            values="integer_weight",
+        )
+        .reindex(index=float_weights.index, columns=zone_ids, fill_value=0)
+        .to_numpy(dtype=np.int64)
+    )
+    residual_values = integer_values - floor_values
+    if ((residual_values < 0) | (residual_values > 1)).any():
+        raise RuntimeError(
+            "integerized household weights cannot be reconciled with balanced weights"
+        )
+
+    household_weight_limit = int(np.floor(max_household_weight))
+    household_residual_capacity = household_weight_limit - floor_values.sum(axis=1)
+    if (household_residual_capacity < 0).any():
+        raise RuntimeError(
+            "balanced household weights exceed the hard household weight limit"
+        )
+
+    zone_residual_demand = integer_values.sum(axis=0) - floor_values.sum(axis=0)
+    if (zone_residual_demand < 0).any():
+        raise RuntimeError(
+            "integerized zone weights are below the balanced household weight floors"
+        )
+
+    zone_count, household_count = float_values.shape[1], float_values.shape[0]
+    source = 0
+    zone_start = 1
+    household_start = zone_start + zone_count
+    sink = household_start + household_count
+    flow = min_cost_flow.SimpleMinCostFlow()
+
+    total_demand = int(zone_residual_demand.sum())
+    arc_to_cell = {}
+    for zone_idx, demand in enumerate(zone_residual_demand):
+        zone_node = zone_start + zone_idx
+        flow.add_arc_with_capacity_and_unit_cost(source, zone_node, int(demand), 0)
+        for household_idx in range(household_count):
+            fraction = float_values[household_idx, zone_idx] - floor_values[
+                household_idx, zone_idx
+            ]
+            if fraction <= 0:
+                continue
+            already_selected = residual_values[household_idx, zone_idx]
+            score = fraction + already_selected
+            cost = int(round((2.0 - score) * 1_000_000))
+            arc = flow.add_arc_with_capacity_and_unit_cost(
+                zone_node, household_start + household_idx, 1, cost
+            )
+            arc_to_cell[arc] = (household_idx, zone_idx)
+
+    for household_idx, capacity in enumerate(household_residual_capacity):
+        flow.add_arc_with_capacity_and_unit_cost(
+            household_start + household_idx, sink, int(capacity), 0
+        )
+
+    flow.set_node_supply(source, total_demand)
+    flow.set_node_supply(sink, -total_demand)
+    if total_demand and flow.solve() != flow.OPTIMAL:
+        raise RuntimeError(
+            "could not enforce the hard household weight limit while preserving "
+            "zone household totals"
+        )
+
+    residual_allocations = np.zeros_like(floor_values.T)
+    for arc, (household_idx, zone_idx) in arc_to_cell.items():
+        residual_allocations[zone_idx, household_idx] = flow.flow(arc)
+
+    reconciled_weights = pd.DataFrame(
+        floor_values.T + residual_allocations,
+        index=zone_ids,
+        columns=float_weights.index,
+    )
+    result = integerized_weights_df.copy()
+    for zone_id in zone_ids:
+        zone_mask = result[sub_geography] == zone_id
+        result.loc[zone_mask, "integer_weight"] = result.loc[
+            zone_mask, household_id_col
+        ].map(reconciled_weights.loc[zone_id])
+
+    return result
+
+
 def do_integerizing(
     trace_label,
     control_spec,

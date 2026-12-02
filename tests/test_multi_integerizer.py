@@ -11,6 +11,7 @@ from populationsim.integerizing import (
     do_simul_integerizing,
     do_sequential_integerizing,
 )
+from populationsim.integerizing.wrappers import cap_household_weights
 
 example_dir = Path(__file__).parent.parent / "examples"
 configs_dir = example_dir / "example_test" / "configs"
@@ -164,6 +165,30 @@ def test_simul_integerizer(use_cvpxy):
     ).all()
 
     print("\ntest_simul_integerizer integer_weights_df\n", integer_weights_df)
+
+
+def test_cap_household_weights_preserves_zone_totals():
+    weights = pd.DataFrame(
+        {1: [0.6, 0.4], 2: [0.6, 0.4]},
+        index=pd.Index([1, 2], name="hh_id"),
+    )
+    integerized_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2, 1, 2],
+            "TAZ": [1, 1, 2, 2],
+            "balanced_weight": [0.6, 0.4, 0.6, 0.4],
+            "integer_weight": [1, 0, 1, 0],
+        },
+    )
+    capped_weights = cap_household_weights(
+        integerized_weights,
+        weights,
+        "TAZ",
+        max_household_weight=1,
+    )
+
+    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 1
+    assert capped_weights.groupby("TAZ")["integer_weight"].sum().tolist() == [1, 1]
 
 
 @pytest.mark.parametrize(
