@@ -1,0 +1,38 @@
+name: uv audit and bump
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uv-audit-bump-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit-bump:
+    name: Audit and bump uv.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
+        with:
+          version: "0.13.4"
+      - name: Audit and upgrade vulnerable packages
+        run: uv run --no-project --with packaging python .github/workflows/uv-audit-bump.py
+      - name: Verify the lock file is consistent
+        run: uv lock --check
+      - name: Commit and push updated uv.lock
+        run: |
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "Bump uv.lock to fix vulnerabilities found by uv audit"
+          git push
