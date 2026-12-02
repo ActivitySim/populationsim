@@ -286,6 +286,7 @@ These settings control the functionality of the PopulationSim algorithm. The set
   GROUP_BY_INCIDENCE_SIGNATURE: True
   USE_SIMUL_INTEGERIZER: True
   USE_CVXPY: False
+  USE_HARD_CONSTRAINTS: False
   max_expansion_factor: 30
   MAX_BALANCE_ITERATIONS_SIMULTANEOUS: 1000
 
@@ -309,19 +310,43 @@ These settings control the functionality of the PopulationSim algorithm. The set
 | USE_CVXPY                            | True/False | A third-party solver is used for integerization - CVXPY or or-tools |br|        |
 |                                      |            | **CVXPY** is currently not available for Windows                                |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
-| max_expansion_factor                 | > 0        | Maximum HH expansion factor weight setting. This settings dictates the |br|     |
-|                                      |            | ratio of the final weight of the household record to its initial weight. |br|   |
-|                                      |            | For example, a maxExpansionFactor setting of 5 would mean a household |br|      |
-|                                      |            | having a PUMS weight of x can have a final weight of not more than 5x, |br|     |
-|                                      |            | thus effectively restricting the number of times a record can be sampled. |br|  |
-|                                      |            | The user might need to adjust this setting to enable sampling of a record |br|  |
-|                                      |            | with a rare household configuration. Otherwise, it might result in some |br|    |
-|                                      |            | controls not being matched due to unavailability of records to sample from.     |
-|                                      |            | The maximum expansion factor may have to be adjusted upwards if the target |br| |
-|                                      |            | is much greater than the seed number of households.                        |br| |
+| USE_HARD_CONSTRAINTS                 | True/False | When **True**, expansion upper bounds are enforced as hard bounds, and the     |
+|                                      |            | integer household weights are capped as described below. When **False**, this  |
+|                                      |            | hard cap and its integerization reconciliation are not applied.                 |
++--------------------------------------+------------+---------------------------------------------------------------------------------+
+| max_expansion_factor                 | > 0        | Maximum household expansion factor. With **USE_HARD_CONSTRAINTS** set to       |
+|                                      |            | **True**, it also defines the global household-weight cap:                     |
+|                                      |            | ``max_expansion_factor * (total target HH / total seed HH)``. These are       |
+|                                      |            | system-wide household totals. Integer weights are limited to the floor of this |
+|                                      |            | value. The cap is on each household's total weight across all child-geography |
+|                                      |            | zones, not a separate cap for each zone. A larger factor may be needed to      |
+|                                      |            | represent rare household configurations or targets much larger than the seed. |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | MAX_BALANCE_ITERATIONS_SIMULTANEOUS  | Integer    | Number of list balancer iterations.  The default may be more than is needed.    |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
+
+For example, if the total target is twice the seed household count and
+``max_expansion_factor`` is 30, the global integer-weight cap is 60. The factor
+is therefore not itself the absolute household-weight cap.
+
+When hard constraints are enabled, PopulationSim first applies the calculated
+cap as an upper bound during balancing. Integerization is performed by zone,
+so independently assigned round-ups can otherwise make a household's weights
+across several child zones exceed the cap. To prevent this, PopulationSim
+reconciles the integerized weights within each seed geography using a
+minimum-cost flow:
+
+* Each zone keeps its existing integer household total.
+* Each household-zone weight starts at the floor of its balanced weight. The
+  flow assigns the remaining +1 round-ups only to cells with a fractional
+  remainder, subject to each household's remaining capacity under the cap.
+* The flow favors larger fractional remainders and, all else equal, retaining
+  round-ups from the original integerization.
+
+This reconciliation preserves zone household totals and enforces the global
+household cap, but moving round-ups between households can change how closely
+other detailed controls are matched. The reconciliation applies only when
+integerization is enabled.
 
 
 **Geographic Settings**:
