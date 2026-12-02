@@ -2,6 +2,9 @@ name: uv audit and bump
 
 on:
   workflow_dispatch:
+  push:
+    branches: [dep_bumps_cve_pysec_261124]
+    paths: [.github/workflows/uv-audit-bump.yml]
 
 permissions:
   contents: write
