@@ -11,7 +11,10 @@ from populationsim.integerizing import (
     do_simul_integerizing,
     do_sequential_integerizing,
 )
-from populationsim.integerizing.wrappers import cap_household_weights
+from populationsim.integerizing.wrappers import (
+    cap_coalesced_household_weights,
+    cap_household_weights,
+)
 
 example_dir = Path(__file__).parent.parent / "examples"
 configs_dir = example_dir / "example_test" / "configs"
@@ -184,6 +187,29 @@ def test_cap_household_weights_preserves_zone_totals():
         integerized_weights,
         weights,
         "TAZ",
+        max_household_weight=1,
+    )
+
+    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 1
+    assert capped_weights.groupby("TAZ")["integer_weight"].sum().tolist() == [1, 1]
+
+
+def test_cap_coalesced_household_weights_reconciles_worker_roundups():
+    coalesced_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2, 1, 2],
+            "PUMA": [10, 10, 10, 10],
+            "TAZ": [1, 1, 2, 2],
+            "balanced_weight": [0.6, 0.4, 0.6, 0.4],
+            "integer_weight": [1, 0, 1, 0],
+        },
+    )
+
+    capped_weights = cap_coalesced_household_weights(
+        coalesced_weights,
+        household_id_col="hh_id",
+        seed_geography="PUMA",
+        sub_geography="TAZ",
         max_household_weight=1,
     )
 

@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from populationsim.core import inject
 from populationsim.core.config import setting
 from populationsim.balancing.single_balancer import ListBalancer
 from populationsim.balancing.simul_balancer import SimultaneousListBalancer
@@ -12,11 +13,15 @@ def get_max_household_weight(
     if not max_expansion_factor:
         return None
 
-    sample_count = (
-        incidence_df["group_size"].sum()
-        if "group_size" in incidence_df
-        else len(incidence_df)
-    )
+    household_count_table = inject.get_table("seed_household_count", default=None)
+    if household_count_table is not None:
+        sample_count = household_count_table.to_frame()["sample_count"].iloc[0]
+    else:
+        sample_count = (
+            incidence_df["group_size"].sum()
+            if "group_size" in incidence_df
+            else len(incidence_df)
+        )
     return max_expansion_factor * float(total_households) / sample_count
 
 

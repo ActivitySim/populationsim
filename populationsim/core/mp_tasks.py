@@ -704,6 +704,54 @@ def coalesce_pipelines(sub_proc_names, slice_info):
         info(f"adding omnibus table {table_name} {df.shape}")
         pipeline.replace_table(table_name, df)
 
+    if config.setting("USE_HARD_CONSTRAINTS", False) and not config.setting(
+        "NO_INTEGERIZATION_EVER", False
+    ):
+        from populationsim.balancing import get_max_household_weight
+        from populationsim.core.helper import control_table_name, weight_table_name
+        from populationsim.integerizing.wrappers import (
+            cap_coalesced_household_weights,
+        )
+
+        seed_geography = config.setting("seed_geography")
+        total_hh_control = config.setting("total_hh_control")
+        seed_controls = pipeline.get_table(control_table_name(seed_geography))
+        incidence_table = pipeline.get_table("incidence_table")
+        max_household_weight = get_max_household_weight(
+            config.setting("max_expansion_factor"),
+            seed_controls[total_hh_control].sum(),
+            incidence_table,
+        )
+        household_id_col = config.setting("household_id_col")
+
+        if max_household_weight is not None:
+            for table_name in omnibus_keys:
+                if table_name.startswith("trace_") or not table_name.endswith(
+                    "_weights"
+                ):
+                    continue
+
+                weights_df = pipeline.get_table(table_name)
+                if "integer_weight" not in weights_df:
+                    continue
+
+                sub_geography = table_name[: -len("_weights")]
+                weights_df = cap_coalesced_household_weights(
+                    weights_df,
+                    household_id_col,
+                    seed_geography,
+                    sub_geography,
+                    max_household_weight,
+                )
+                pipeline.replace_table(table_name, weights_df)
+
+                sparse_table_name = weight_table_name(sub_geography, sparse=True)
+                if sparse_table_name in omnibus_keys:
+                    pipeline.replace_table(
+                        sparse_table_name,
+                        weights_df[weights_df["integer_weight"] > 0],
+                    )
+
     pipeline.add_checkpoint(checkpoint_name)
 
     pipeline.close_pipeline()

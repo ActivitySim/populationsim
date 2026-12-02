@@ -238,6 +238,45 @@ def cap_household_weights(
     return result
 
 
+def cap_coalesced_household_weights(
+    integerized_weights_df,
+    household_id_col,
+    seed_geography,
+    sub_geography,
+    max_household_weight,
+):
+    """Reconcile integer weights after multiprocessing has coalesced zone slices."""
+    if integerized_weights_df.empty:
+        return integerized_weights_df.copy()
+
+    if seed_geography in integerized_weights_df:
+        seed_groups = integerized_weights_df.groupby(seed_geography, sort=False)
+        weight_groups = (group for _, group in seed_groups)
+    else:
+        weight_groups = (integerized_weights_df,)
+
+    capped_groups = []
+    for seed_weights_df in weight_groups:
+        float_weights = (
+            seed_weights_df.pivot(
+                index=household_id_col,
+                columns=sub_geography,
+                values="balanced_weight",
+            )
+            .fillna(0)
+        )
+        capped_groups.append(
+            cap_household_weights(
+                seed_weights_df,
+                float_weights,
+                sub_geography,
+                max_household_weight,
+            )
+        )
+
+    return pd.concat(capped_groups, ignore_index=True)
+
+
 def do_integerizing(
     trace_label,
     control_spec,

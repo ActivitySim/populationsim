@@ -270,6 +270,9 @@ def test_hard_constraint_upper_bound_uses_average_expansion(
 
     monkeypatch.setattr(wrappers, "ListBalancer", CapturingBalancer)
     monkeypatch.setattr(wrappers, "setting", lambda *_args: DEFAULT_MAX_ITERATIONS)
+    monkeypatch.setattr(
+        wrappers.inject, "get_table", lambda *_args, **_kwargs: None
+    )
 
     household_count = 100
     initial_weights = pd.Series([1000.0] + [1.0] * (household_count - 1))
@@ -304,3 +307,23 @@ def test_hard_constraint_upper_bound_uses_average_expansion(
         assert captured["ub_weights"].max() == 2550
     else:
         assert captured["ub_weights"].max() > 2550
+
+
+def test_max_household_weight_uses_global_seed_count(monkeypatch):
+    class HouseholdCountTable:
+        def to_frame(self):
+            return pd.DataFrame({"sample_count": [28]})
+
+    monkeypatch.setattr(
+        wrappers.inject,
+        "get_table",
+        lambda *_args, **_kwargs: HouseholdCountTable(),
+    )
+
+    max_weight = wrappers.get_max_household_weight(
+        4,
+        1100,
+        pd.DataFrame({"total_hh": np.ones(10)}),
+    )
+
+    assert max_weight == 4 * 1100 / 28

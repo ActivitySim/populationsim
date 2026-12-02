@@ -346,7 +346,10 @@ minimum-cost flow:
 This reconciliation preserves zone household totals and enforces the global
 household cap, but moving round-ups between households can change how closely
 other detailed controls are matched. The reconciliation applies only when
-integerization is enabled.
+integerization is enabled. In multiprocessing runs, PopulationSim repeats this
+reconciliation after zone results from all workers have been coalesced, so the
+cap applies across the complete household weight rather than only within a
+worker's slice.
 
 
 **Geographic Settings**:
