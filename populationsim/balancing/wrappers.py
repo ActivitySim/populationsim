@@ -1,9 +1,31 @@
 import numpy as np
 import pandas as pd
+from populationsim.core import inject
 from populationsim.core.config import setting
 from populationsim.balancing.single_balancer import ListBalancer
 from populationsim.balancing.simul_balancer import SimultaneousListBalancer
 from populationsim.balancing.constants import DEFAULT_MAX_ITERATIONS
+
+
+def get_max_household_weight(
+    max_expansion_factor, total_households, incidence_df
+):
+    if not max_expansion_factor:
+        return None
+
+    household_count_table = inject.get_table("seed_household_count", default=None)
+    if household_count_table is not None:
+        sample_count = household_count_table.to_frame()["sample_count"].iloc[0]
+    else:
+        sample_count = (
+            incidence_df["group_size"].sum()
+            if "group_size" in incidence_df
+            else len(incidence_df)
+        )
+    max_weight = max_expansion_factor * float(total_households) / sample_count
+    if not setting("NO_INTEGERIZATION_EVER", False):
+        return float(np.ceil(max_weight))
+    return max_weight
 
 
 def do_balancing(
@@ -19,7 +41,10 @@ def do_balancing(
     use_hard_constraints,
     use_numba,
     numba_precision,
+    max_household_weight=None,
 ):
+
+    group_size = incidence_df["group_size"] if "group_size" in incidence_df else None
 
     # incidence table should only have control columns
     incidence_df = incidence_df[control_spec.target]
@@ -83,13 +108,26 @@ def do_balancing(
             ub_ratio = np.clip(ub_ratio, a_max=max_expansion_factor, a_min=None)
 
         ub_weights = initial_weights * ub_ratio
+        hard_upper_bound = None
+        if use_hard_constraints:
+            hard_upper_bound = max_household_weight
+            if hard_upper_bound is not None and group_size is not None:
+                hard_upper_bound = hard_upper_bound * group_size
+            if hard_upper_bound is None:
+                hard_upper_bound = (
+                    max_expansion_factor
+                    * float(number_of_households)
+                    / len(initial_weights)
+                )
 
         if absolute_upper_bound:
-            ub_weights = (
-                ub_weights.round().clip(upper=absolute_upper_bound, lower=1).astype(int)
-            )
+            ub_weights = ub_weights.round().clip(upper=absolute_upper_bound, lower=1)
         else:
-            ub_weights = ub_weights.round().clip(lower=1).astype(int)
+            ub_weights = ub_weights.round().clip(lower=1)
+
+        if hard_upper_bound is not None:
+            ub_weights = ub_weights.clip(upper=hard_upper_bound)
+        ub_weights = ub_weights.astype(int)
 
     elif absolute_upper_bound:
         ub_weights = (
