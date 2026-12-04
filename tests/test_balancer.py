@@ -314,6 +314,7 @@ def test_max_household_weight_uses_global_seed_count(monkeypatch):
         def to_frame(self):
             return pd.DataFrame({"sample_count": [28]})
 
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
     monkeypatch.setattr(
         wrappers.inject,
         "get_table",
@@ -326,4 +327,4 @@ def test_max_household_weight_uses_global_seed_count(monkeypatch):
         pd.DataFrame({"total_hh": np.ones(10)}),
     )
 
-    assert max_weight == 4 * 1100 / 28
+    assert max_weight == np.ceil(4 * 1100 / 28)

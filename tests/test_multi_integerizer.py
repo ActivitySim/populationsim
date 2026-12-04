@@ -194,6 +194,88 @@ def test_cap_household_weights_preserves_zone_totals():
     assert capped_weights.groupby("TAZ")["integer_weight"].sum().tolist() == [1, 1]
 
 
+def test_cap_household_weights_uses_target_zone_household_totals():
+    weights = pd.DataFrame(
+        {"TAZ_1": [1.6, 1.4]},
+        index=pd.Index([1, 2], name="hh_id"),
+    )
+    integerized_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2],
+            "TAZ": ["TAZ_1", "TAZ_1"],
+            "balanced_weight": [1.6, 1.4],
+            "integer_weight": [2, 1],
+        },
+    )
+
+    capped_weights = cap_household_weights(
+        integerized_weights,
+        weights,
+        "TAZ",
+        max_household_weight=1,
+        zone_household_totals=pd.Series({"TAZ_1": 1}),
+    )
+
+    assert capped_weights["integer_weight"].sum() == 1
+
+
+def test_cap_household_weights_accepts_coalesced_rounding_differences():
+    weights = pd.DataFrame(
+        {"TAZ_1": [1.6, 0.4]},
+        index=pd.Index([1, 2], name="hh_id"),
+    )
+    integerized_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2],
+            "TAZ": ["TAZ_1", "TAZ_1"],
+            "balanced_weight": [1.6, 0.4],
+            "integer_weight": [0, 5],
+        },
+    )
+
+    capped_weights = cap_household_weights(
+        integerized_weights,
+        weights,
+        "TAZ",
+        max_household_weight=1,
+        zone_household_totals=pd.Series({"TAZ_1": 2}),
+    )
+
+    assert capped_weights.set_index("hh_id")["integer_weight"].to_dict() == {
+        1: 1,
+        2: 1,
+    }
+
+
+def test_cap_household_weights_reallocates_group_roundups_by_size():
+    weights = pd.DataFrame(
+        {"TAZ_1": [1.4, 0.4]},
+        index=pd.Index([5, 6], name="group_id"),
+    )
+    integerized_weights = pd.DataFrame(
+        {
+            "group_id": [5, 6],
+            "TAZ": ["TAZ_1", "TAZ_1"],
+            "balanced_weight": [1.4, 0.4],
+            "integer_weight": [2, 1],
+        },
+    )
+
+    capped_weights = cap_household_weights(
+        integerized_weights,
+        weights,
+        "TAZ",
+        max_household_weight=1,
+        group_sizes=pd.Series([1, 3], index=pd.Index([5, 6], name="group_id")),
+    )
+
+    assert capped_weights["integer_weight"].sum() == 3
+    assert capped_weights.set_index("group_id")["integer_weight"].to_dict() == {
+        5: 1,
+        6: 2,
+    }
+
+
 def test_cap_coalesced_household_weights_reconciles_worker_roundups():
     coalesced_weights = pd.DataFrame(
         {

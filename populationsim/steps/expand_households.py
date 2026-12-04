@@ -7,7 +7,7 @@ import pandas as pd
 import numpy as np
 
 from populationsim.core import pipeline, inject, config
-from populationsim.core.helper import get_weight_table
+from populationsim.core.helper import get_control_table, get_weight_table
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,22 @@ def expand_households():
             [household_id_col, "group_id", "sample_weight"]
         ]
 
+        household_weight_limit = None
+        if config.setting("USE_HARD_CONSTRAINTS", False):
+            max_expansion_factor = config.setting("max_expansion_factor")
+            if max_expansion_factor:
+                total_hh_control = config.setting("total_hh_control")
+                seed_controls = get_control_table(seed_geography)
+                total_households = seed_controls[total_hh_control].sum()
+                seed_household_count = household_groups[household_id_col].nunique()
+                household_weight_limit = int(
+                    np.ceil(
+                        max_expansion_factor
+                        * float(total_households)
+                        / seed_household_count
+                    )
+                )
+
         # for each group, lists of hh_ids and their sample_weights (as relative probabiliities)
         # [ [ [<group_0_hh_id_list>], [<group_0_hh_prob_list>] ],
         #   [ [<group_1_hh_id_list>], [<group_1_hh_prob_list>] ], ... ]
@@ -69,10 +85,15 @@ def expand_households():
         HH_PROBS = 1
         grouper = household_groups.groupby("group_id")
         group_hh_probs = [0] * len(grouper)
+        group_hh_remaining = [None] * len(grouper)
         for group_id, df in grouper:
             hh_ids = list(df[household_id_col])
             probs = list(df.sample_weight / df.sample_weight.sum())
             group_hh_probs[group_id] = [hh_ids, probs]
+            if household_weight_limit is not None:
+                group_hh_remaining[group_id] = np.full(
+                    len(hh_ids), household_weight_limit, dtype=np.int64
+                )
 
         # get a repeatable random number sequence generator for consistent choice results
         prng = pipeline.get_rn_generator().get_external_rng("expand_households")
@@ -81,6 +102,19 @@ def expand_households():
         def chooser(group_id):
             hh_ids = group_hh_probs[group_id][HH_IDS]
             hh_probs = group_hh_probs[group_id][HH_PROBS]
+            if household_weight_limit is not None:
+                remaining = group_hh_remaining[group_id]
+                eligible = np.flatnonzero(remaining > 0)
+                if not len(eligible):
+                    raise RuntimeError(
+                        "group household assignments exceed the hard household "
+                        "weight limit"
+                    )
+                probs = np.asarray(hh_probs)[eligible]
+                probs = probs / probs.sum()
+                selected = prng.choice(eligible, p=probs)
+                remaining[selected] -= 1
+                return hh_ids[selected]
             return prng.choice(hh_ids, p=hh_probs)
 
         expanded_weights[household_id_col] = expanded_weights.group_id.apply(chooser)

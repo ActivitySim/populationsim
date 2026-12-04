@@ -293,6 +293,12 @@ def sub_balancing(settings, crosswalk, control_spec, incidence_table):
                     seed_float_weights,
                     geography,
                     max_household_weight,
+                    group_sizes=(
+                        seed_incidence_df["group_size"]
+                        if "group_size" in seed_incidence_df
+                        else None
+                    ),
+                    zone_household_totals=sub_controls_df[total_hh_control_col],
                 )
             integer_weights_list.append(seed_integer_weights_df)
 

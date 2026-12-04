@@ -722,6 +722,11 @@ def coalesce_pipelines(sub_proc_names, slice_info):
             seed_controls[total_hh_control].sum(),
             incidence_table,
         )
+        group_sizes = (
+            incidence_table["group_size"]
+            if "group_size" in incidence_table
+            else None
+        )
         household_id_col = config.setting("household_id_col")
 
         if max_household_weight is not None:
@@ -736,12 +741,15 @@ def coalesce_pipelines(sub_proc_names, slice_info):
                     continue
 
                 sub_geography = table_name[: -len("_weights")]
+                sub_controls = pipeline.get_table(control_table_name(sub_geography))
                 weights_df = cap_coalesced_household_weights(
                     weights_df,
                     household_id_col,
                     seed_geography,
                     sub_geography,
                     max_household_weight,
+                    group_sizes=group_sizes,
+                    zone_household_totals=sub_controls[total_hh_control],
                 )
                 pipeline.replace_table(table_name, weights_df)
 
