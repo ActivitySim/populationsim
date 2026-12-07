@@ -79,7 +79,16 @@ pandas and PyTables. Output tables and synthetic populations are generally
 written as CSV files; output tables can also be written to HDF5.
 
 ``populationsim.balancing`` implements list balancing, including Numba-accelerated
-calculations selected with ``USE_NUMBA``. ``populationsim.integerizing`` converts
+calculations selected with ``USE_NUMBA``. The Numba balancers visit only the
+nonzero incidence entries of each control, which is most of their speed on
+seed tables of one-hot categories and person counts; they give the same
+weights as a loop over every entry, up to floating-point rounding. Large
+controls and sub-zone sets are spread across Numba threads (set the count
+with ``NUMBA_NUM_THREADS``); balancing results are identical for any thread
+count. Multiprocess runs use one Numba thread per process unless
+``NUMBA_NUM_THREADS`` is set.
+
+``populationsim.integerizing`` converts
 balanced household weights to integer weights. It uses OR-Tools by default, or
 CVXPY when ``USE_CVXPY: True`` is configured. Both solver packages are declared
 runtime dependencies and are installed with PopulationSim.
@@ -87,7 +96,10 @@ runtime dependencies and are installed with PopulationSim.
 Integerization quantizes weights before rounding by default to reduce sensitivity
 to small floating-point differences. Solver versions, configuration, and platform
 can still affect solutions; results are not guaranteed to be identical across all
-platforms or dependency versions.
+platforms or dependency versions. The OR-Tools solver stops after ``INTEGERIZER_TIMEOUT``
+seconds of wall-clock time, so a zone whose solve reaches that limit can get
+different integer weights on faster or slower hardware, even with the same
+inputs, settings, and thread count.
 
 The full dependency list and supported Python versions are declared in
 `pyproject.toml <https://github.com/ActivitySim/populationsim/blob/master/pyproject.toml>`__.
