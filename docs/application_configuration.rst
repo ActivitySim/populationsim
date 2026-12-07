@@ -288,6 +288,7 @@ These settings control the functionality of the PopulationSim algorithm. The set
   USE_CVXPY: False
   max_expansion_factor: 30
   MAX_BALANCE_ITERATIONS_SIMULTANEOUS: 1000
+  INTEGERIZER_TIMEOUT: 60
 
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | Attribute                            | Value      | Description                                                                     |
@@ -321,6 +322,10 @@ These settings control the functionality of the PopulationSim algorithm. The set
 |                                      |            | is much greater than the seed number of households.                        |br| |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | MAX_BALANCE_ITERATIONS_SIMULTANEOUS  | Integer    | Number of list balancer iterations.  The default may be more than is needed.    |
++--------------------------------------+------------+---------------------------------------------------------------------------------+
+| INTEGERIZER_TIMEOUT                  | Seconds    | Wall-clock time limit for each integerizer solve. Default 60. |br|              |
+|                                      |            | The earlier spelling INTEGIZER_TIMEOUT is no longer read; a settings |br|       |
+|                                      |            | file that still uses it gets a warning, and its value is ignored.               |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 
 
