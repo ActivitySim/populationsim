@@ -137,16 +137,17 @@ sub_control_zones = pd.Series(["TRACT_1", "TRACT_2"], index=[1, 2])
 
 
 @pytest.mark.parametrize(
-    "use_cvpxy",
-    [True, False],
-    ids=["use_cvpxy", "use_ortools"],
+    "use_cvpxy, solver_name",
+    [(True, "CBC"), (False, "CBC"), (False, "HIGHS")],
+    ids=["use_cvpxy", "use_ortools", "use_ortools_highs"],
 )
-def test_simul_integerizer(use_cvpxy):
+def test_simul_integerizer(use_cvpxy, solver_name):
     inject.add_injectable("configs_dir", configs_dir)
 
     config.override_setting(
         "USE_CVXPY", use_cvpxy  # use ortools integerizer instead of cvxpy
     )
+    config.override_setting("INTEGERIZER_SOLVER", solver_name)
     integer_weights_df = do_simul_integerizing(
         trace_label="label",
         incidence_df=incidence_df,
@@ -167,16 +168,17 @@ def test_simul_integerizer(use_cvpxy):
 
 
 @pytest.mark.parametrize(
-    "use_cvpxy",
-    [True, False],
-    ids=["use_cvpxy", "use_ortools"],
+    "use_cvpxy, solver_name",
+    [(True, "CBC"), (False, "CBC"), (False, "HIGHS")],
+    ids=["use_cvpxy", "use_ortools", "use_ortools_highs"],
 )
-def test_sequential_integerizer(use_cvpxy):
+def test_sequential_integerizer(use_cvpxy, solver_name):
     inject.add_injectable("configs_dir", configs_dir)
 
     config.override_setting(
         "USE_CVXPY", use_cvpxy  # use ortools integerizer instead of cvxpy
     )
+    config.override_setting("INTEGERIZER_SOLVER", solver_name)
     integer_weights_df = do_sequential_integerizing(
         trace_label="label",
         incidence_df=incidence_df,

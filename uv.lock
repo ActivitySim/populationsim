@@ -740,7 +740,8 @@ name = "highspy"
 version = "1.15.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" } },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/87/02/c6b658f79911fee921721da728b9ab8f5e19ff06121fff36f90f77127f4d/highspy-1.15.1.tar.gz", hash = "sha256:20ed2fbf1cb64bf3044ee6632364b7e2653d93e6901e2b19fd3d5df10702e8c5", size = 1703256, upload-time = "2026-07-02T12:03:25.009Z" }
 wheels = [
@@ -1721,6 +1722,7 @@ dependencies = [
     { name = "blosc2", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "cvxpy", version = "1.7.5", source = { registry = "https://pypi.org/simple" }, extra = ["glpk"], marker = "python_full_version < '3.11'" },
     { name = "cvxpy", version = "1.9.2", source = { registry = "https://pypi.org/simple" }, extra = ["glpk"], marker = "python_full_version >= '3.11'" },
+    { name = "highspy" },
     { name = "numba" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -1755,6 +1757,7 @@ docs = [
 requires-dist = [
     { name = "blosc2", specifier = ">=2.5.1" },
     { name = "cvxpy", extras = ["glpk"], specifier = ">=1.6.5" },
+    { name = "highspy", specifier = ">=1.7" },
     { name = "numba", specifier = ">=0.60.0" },
     { name = "numpy", specifier = ">=2.0.0,<3" },
     { name = "orca", specifier = ">=1.8" },
