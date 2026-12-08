@@ -19,6 +19,7 @@ def np_integerizer_ortools(
     relax_ge_upper_bound,
     hh_constraint_ge_bound,
     timeout_in_seconds,
+    whole_households=False,
 ):
     """
     ortools single-integerizer function taking numpy data types and conforming to a
@@ -37,6 +38,11 @@ def np_integerizer_ortools(
     relax_ge_upper_bound : numpy.ndarray(control_count,) float
     hh_constraint_ge_bound : numpy.ndarray(control_count,) float
     timeout_in_seconds : int
+    whole_households : bool
+        When True, each household's residual weight is a 0/1 integer variable, so
+        the solver decides directly which households to round up. When False
+        (the default), the residuals are continuous in [0, 1] and smart_round
+        turns the solution into whole households afterwards.
 
     Returns
     -------
@@ -73,7 +79,10 @@ def np_integerizer_ortools(
     for hh in range(0, sample_count):
         # max_x == 0.0 if float_weights is an int, otherwise 1.0
         max_x = 1.0 - (resid_weights[hh] == 0.0)
-        x[hh] = solver.NumVar(0.0, max_x, "x_" + str(hh))
+        if whole_households:
+            x[hh] = solver.IntVar(0.0, max_x, "x_" + str(hh))
+        else:
+            x[hh] = solver.NumVar(0.0, max_x, "x_" + str(hh))
 
     # - Create positive continuous constraint relaxation variables
     for c in range(0, control_count):
