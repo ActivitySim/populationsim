@@ -1,6 +1,7 @@
 # PopulationSim
 # See full license in LICENSE.txt.
 
+import functools
 import logging
 
 import numpy as np
@@ -56,8 +57,18 @@ class Integerizer:
         self.trace_label = trace_label
 
         # Choose the integerizer function based on configuration
+        whole_households = config.setting("INTEGERIZE_WHOLE_HOUSEHOLDS", False)
         if config.setting("USE_CVXPY", False):
+            if whole_households:
+                raise ValueError(
+                    "INTEGERIZE_WHOLE_HOUSEHOLDS is supported by the OR-Tools "
+                    "integerizer only; set USE_CVXPY: False to use it"
+                )
             self.integerizer_func = lp_cvx.np_integerizer_cvx
+        elif whole_households:
+            self.integerizer_func = functools.partial(
+                lp_ortools.np_integerizer_ortools, whole_households=True
+            )
         else:
             self.integerizer_func = lp_ortools.np_integerizer_ortools
 

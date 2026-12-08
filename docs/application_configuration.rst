@@ -286,6 +286,7 @@ These settings control the functionality of the PopulationSim algorithm. The set
   GROUP_BY_INCIDENCE_SIGNATURE: True
   USE_SIMUL_INTEGERIZER: True
   USE_CVXPY: False
+  INTEGERIZE_WHOLE_HOUSEHOLDS: False
   max_expansion_factor: 30
   MAX_BALANCE_ITERATIONS_SIMULTANEOUS: 1000
 
@@ -308,6 +309,13 @@ These settings control the functionality of the PopulationSim algorithm. The set
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | USE_CVXPY                            | True/False | A third-party solver is used for integerization - CVXPY or or-tools |br|        |
 |                                      |            | **CVXPY** is currently not available for Windows                                |
++--------------------------------------+------------+---------------------------------------------------------------------------------+
+| INTEGERIZE_WHOLE_HOUSEHOLDS          | True/False | Default **False**. When **True**, the single-zone OR-Tools integerizer |br|     |
+|                                      |            | treats each household's rounding as a 0/1 integer variable, so the solver |br|  |
+|                                      |            | chooses whole households directly instead of rounding a fractional |br|         |
+|                                      |            | solution afterwards. Solves can take longer, and a solve that reaches |br|      |
+|                                      |            | INTEGERIZER_TIMEOUT returns its best answer so far (status FEASIBLE). |br|      |
+|                                      |            | Not available with USE_CVXPY; the simultaneous integerizer is unchanged.        |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | max_expansion_factor                 | > 0        | Maximum HH expansion factor weight setting. This settings dictates the |br|     |
 |                                      |            | ratio of the final weight of the household record to its initial weight. |br|   |

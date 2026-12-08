@@ -102,3 +102,75 @@ def test_integerizer(use_cvpxy, integerizer_quantum):
     # assert (integerized_weights.values == [
     #      1, 26, 8, 28, 18, 8, 2, 9,
     # ]).all()
+
+
+def _single_zone_inputs():
+    incidence_table = pd.DataFrame(
+        {
+            "num_hh": [1, 1, 1, 1, 1, 1, 1, 1],
+            "hh_1": [1, 1, 1, 0, 0, 0, 0, 0],
+            "hh_2": [0, 0, 0, 1, 1, 1, 1, 1],
+            "p1": [1, 1, 2, 1, 0, 1, 2, 1],
+            "p2": [1, 0, 1, 0, 2, 1, 1, 1],
+            "p3": [1, 1, 0, 2, 1, 0, 2, 0],
+        }
+    )
+    float_weights = pd.Series(
+        [1.362893, 25.658290, 7.978812, 27.789651, 18.451021, 8.641589, 1.476104, 8.641589]
+    )
+    control_spec = pd.DataFrame(
+        {
+            "seed_table": ["households"] * 3 + ["persons"] * 3,
+            "target": list(incidence_table.columns),
+            "importance": [10000000, 1000, 1000, 1000, 1000, 1000],
+        }
+    )
+    control_totals = pd.Series(
+        [100, 35, 65, 91, 65, 104], index=control_spec.target.values
+    )
+    return incidence_table, float_weights, control_spec, control_totals
+
+
+def test_integerizer_whole_households():
+    example_dir = Path(__file__).parent.parent / "examples"
+    inject.add_injectable("configs_dir", example_dir / "example_test" / "configs")
+    incidence_table, float_weights, control_spec, control_totals = (
+        _single_zone_inputs()
+    )
+    config.override_setting("USE_CVXPY", False)
+    config.override_setting("INTEGERIZE_WHOLE_HOUSEHOLDS", True)
+
+    integerized_weights, status = do_integerizing(
+        trace_label="label",
+        control_spec=control_spec,
+        control_totals=control_totals,
+        incidence_table=incidence_table,
+        float_weights=float_weights,
+        total_hh_control_col="num_hh",
+    )
+
+    assert status in ("OPTIMAL", "FEASIBLE")
+    assert integerized_weights.sum() == 100
+    # every household is rounded down or up from its float weight
+    floor = float_weights.astype(int)
+    assert ((integerized_weights - floor).isin([0, 1])).all()
+
+
+def test_integerizer_whole_households_rejects_cvxpy():
+    example_dir = Path(__file__).parent.parent / "examples"
+    inject.add_injectable("configs_dir", example_dir / "example_test" / "configs")
+    incidence_table, float_weights, control_spec, control_totals = (
+        _single_zone_inputs()
+    )
+    config.override_setting("USE_CVXPY", True)
+    config.override_setting("INTEGERIZE_WHOLE_HOUSEHOLDS", True)
+
+    with pytest.raises(ValueError, match="OR-Tools integerizer only"):
+        do_integerizing(
+            trace_label="label",
+            control_spec=control_spec,
+            control_totals=control_totals,
+            incidence_table=incidence_table,
+            float_weights=float_weights,
+            total_hh_control_col="num_hh",
+        )
