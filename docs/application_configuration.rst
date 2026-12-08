@@ -286,6 +286,7 @@ These settings control the functionality of the PopulationSim algorithm. The set
   GROUP_BY_INCIDENCE_SIGNATURE: True
   USE_SIMUL_INTEGERIZER: True
   USE_CVXPY: False
+  INTEGERIZER_SOLVER: CBC
   max_expansion_factor: 30
   MAX_BALANCE_ITERATIONS_SIMULTANEOUS: 1000
 
@@ -308,6 +309,17 @@ These settings control the functionality of the PopulationSim algorithm. The set
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | USE_CVXPY                            | True/False | A third-party solver is used for integerization - CVXPY or or-tools |br|        |
 |                                      |            | **CVXPY** is currently not available for Windows                                |
++--------------------------------------+------------+---------------------------------------------------------------------------------+
+| INTEGERIZER_SOLVER                   | CBC/HIGHS  | Default **CBC**. Solver for the OR-Tools integerizers (single-zone and |br|     |
+|                                      |            | simultaneous). **HIGHS** passes the same model to HiGHS (highspy). With the |br||
+|                                      |            | default fractional household variables the answers are equally valid but |br|   |
+|                                      |            | not identical, so integer weights can differ from CBC. Not available with |br|  |
+|                                      |            | USE_CVXPY.                                                                      |
++--------------------------------------+------------+---------------------------------------------------------------------------------+
+| INTEGERIZER_MIP_ABS_GAP              | >= 0       | Unset by default. With INTEGERIZER_SOLVER: HIGHS, HiGHS stops once its |br|     |
+|                                      |            | answer is within this absolute objective gap of the best possible one. |br|     |
+|                                      |            | It matters only when the model has integer variables. CBC does not accept |br|  |
+|                                      |            | it, so setting it with CBC is an error.                                         |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | max_expansion_factor                 | > 0        | Maximum HH expansion factor weight setting. This settings dictates the |br|     |
 |                                      |            | ratio of the final weight of the household record to its initial weight. |br|   |

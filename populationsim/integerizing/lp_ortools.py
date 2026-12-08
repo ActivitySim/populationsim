@@ -9,6 +9,145 @@ from populationsim.integerizing.constants import (
 )
 
 
+SOLVERS = ("CBC", "HIGHS")
+
+
+def solver_options(solver_name="CBC", mip_abs_gap=None, use_cvxpy=False):
+    """Check the integerizer solver settings and return them as keyword arguments.
+
+    Parameters
+    ----------
+    solver_name : str
+        INTEGERIZER_SOLVER: CBC (the default) or HIGHS.
+    mip_abs_gap : float or None
+        INTEGERIZER_MIP_ABS_GAP, the absolute MIP gap at which HiGHS stops.
+        Only HiGHS accepts it.
+    use_cvxpy : bool
+        USE_CVXPY. The solver settings apply to the OR-Tools integerizers only.
+
+    Returns
+    -------
+    dict
+        solver_name and mip_abs_gap for np_integerizer_ortools and
+        np_simul_integerizer_ortools.
+    """
+    solver_name = str(solver_name).upper()
+    if solver_name not in SOLVERS:
+        raise ValueError(
+            f"INTEGERIZER_SOLVER must be one of {', '.join(SOLVERS)}, not {solver_name}"
+        )
+    if use_cvxpy and (solver_name != "CBC" or mip_abs_gap is not None):
+        raise ValueError(
+            "INTEGERIZER_SOLVER and INTEGERIZER_MIP_ABS_GAP apply to the OR-Tools "
+            "integerizers only; set USE_CVXPY: False to use them"
+        )
+    if mip_abs_gap is not None and solver_name != "HIGHS":
+        raise ValueError(
+            "INTEGERIZER_MIP_ABS_GAP requires INTEGERIZER_SOLVER: HIGHS; "
+            "OR-Tools does not pass a gap to CBC"
+        )
+    if mip_abs_gap is not None and float(mip_abs_gap) < 0:
+        raise ValueError("INTEGERIZER_MIP_ABS_GAP must be zero or positive")
+    return {
+        "solver_name": solver_name,
+        "mip_abs_gap": None if mip_abs_gap is None else float(mip_abs_gap),
+    }
+
+
+def _solve(solver, timeout_in_seconds, solver_name="CBC", mip_abs_gap=None):
+    """Solve the model held in an OR-Tools solver.
+
+    CBC solves it in place. HIGHS passes the same model to HiGHS (highspy).
+
+    Returns
+    -------
+    result_status : int
+        An OR-Tools pywraplp result status.
+    values : numpy.ndarray or None
+        For HIGHS, variable values by variable index. None for CBC, whose
+        values are read from the variables.
+    """
+    if solver_name == "HIGHS":
+        return _solve_with_highs(solver, timeout_in_seconds, mip_abs_gap)
+    solver.set_time_limit(timeout_in_seconds * 1000)
+    return solver.Solve(), None
+
+
+def _variable_value(variable, values):
+    """Value of an OR-Tools variable from a CBC solve (values is None) or a HiGHS solve."""
+    if values is None:
+        return variable.solution_value()
+    return values[variable.index()]
+
+
+def _solve_with_highs(solver, timeout_in_seconds, mip_abs_gap=None):
+    """Solve the model held in an OR-Tools solver with HiGHS.
+
+    Returns
+    -------
+    result_status : int
+        OPTIMAL when HiGHS finished (within mip_abs_gap, if set), FEASIBLE when it
+        stopped at the time limit with an answer, INFEASIBLE, or NOT_SOLVED.
+    values : numpy.ndarray
+        Variable values by variable index.
+    """
+    import highspy
+    from ortools.linear_solver import linear_solver_pb2, pywraplp
+
+    model = linear_solver_pb2.MPModelProto()
+    solver.ExportModelToProto(model)
+
+    lp = highspy.HighsLp()
+    lp.num_col_ = len(model.variable)
+    lp.num_row_ = len(model.constraint)
+    lp.col_cost_ = np.array([v.objective_coefficient for v in model.variable])
+    lp.col_lower_ = np.array([v.lower_bound for v in model.variable])
+    lp.col_upper_ = np.array([v.upper_bound for v in model.variable])
+    if any(v.is_integer for v in model.variable):
+        lp.integrality_ = [
+            (
+                highspy.HighsVarType.kInteger
+                if v.is_integer
+                else highspy.HighsVarType.kContinuous
+            )
+            for v in model.variable
+        ]
+    lp.row_lower_ = np.array([c.lower_bound for c in model.constraint])
+    lp.row_upper_ = np.array([c.upper_bound for c in model.constraint])
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kRowwise
+    lp.a_matrix_.num_col_ = lp.num_col_
+    lp.a_matrix_.num_row_ = lp.num_row_
+    lp.a_matrix_.start_ = np.cumsum([0] + [len(c.var_index) for c in model.constraint])
+    lp.a_matrix_.index_ = np.array(
+        [i for c in model.constraint for i in c.var_index], dtype=np.int32
+    )
+    lp.a_matrix_.value_ = np.array([a for c in model.constraint for a in c.coefficient])
+    lp.sense_ = (
+        highspy.ObjSense.kMaximize if model.maximize else highspy.ObjSense.kMinimize
+    )
+    lp.offset_ = model.objective_offset
+
+    highs = highspy.Highs()
+    highs.setOptionValue("time_limit", float(timeout_in_seconds))
+    if mip_abs_gap is not None:
+        highs.setOptionValue("mip_abs_gap", float(mip_abs_gap))
+    highs.passModel(lp)
+    highs.run()
+
+    model_status = highs.getModelStatus()
+    has_answer = highs.getInfo().primal_solution_status == 2  # feasible
+    if model_status == highspy.HighsModelStatus.kOptimal:
+        result_status = pywraplp.Solver.OPTIMAL
+    elif model_status == highspy.HighsModelStatus.kInfeasible:
+        result_status = pywraplp.Solver.INFEASIBLE
+    elif has_answer:
+        result_status = pywraplp.Solver.FEASIBLE
+    else:
+        result_status = pywraplp.Solver.NOT_SOLVED
+    values = np.asarray(highs.getSolution().col_value, dtype=np.float64)
+    return result_status, values
+
+
 def np_integerizer_ortools(
     incidence,
     resid_weights,
@@ -19,6 +158,8 @@ def np_integerizer_ortools(
     relax_ge_upper_bound,
     hh_constraint_ge_bound,
     timeout_in_seconds,
+    solver_name="CBC",
+    mip_abs_gap=None,
 ):
     """
     ortools single-integerizer function taking numpy data types and conforming to a
@@ -37,6 +178,10 @@ def np_integerizer_ortools(
     relax_ge_upper_bound : numpy.ndarray(control_count,) float
     hh_constraint_ge_bound : numpy.ndarray(control_count,) float
     timeout_in_seconds : int
+    solver_name : str
+        CBC (default) or HIGHS; see solver_options.
+    mip_abs_gap : float or None
+        Absolute MIP gap for HIGHS.
 
     Returns
     -------
@@ -155,18 +300,16 @@ def np_integerizer_ortools(
     for hh in range(0, sample_count):
         constraint_eq.SetCoefficient(x[hh], 1.0)
 
-    solver.set_time_limit(timeout_in_seconds * 1000)
-
     solver.EnableOutput()
 
-    result_status = solver.Solve()
+    result_status, values = _solve(solver, timeout_in_seconds, solver_name, mip_abs_gap)
 
     status_text = STATUS_TEXT[result_status]
 
     if status_text in STATUS_SUCCESS:
-        resid_weights_out = np.asanyarray([x.solution_value() for x in x]).astype(
-            np.float64
-        )
+        resid_weights_out = np.asanyarray(
+            [_variable_value(v, values) for v in x]
+        ).astype(np.float64)
     else:
         resid_weights_out = resid_weights
 
@@ -192,6 +335,8 @@ def np_simul_integerizer_ortools(
     total_hh_sub_control_index,
     total_hh_parent_control_index,
     timeout_in_seconds,
+    solver_name="CBC",
+    mip_abs_gap=None,
 ):
     """
     ortools-based siuml-integerizer function taking numpy data types and conforming to a
@@ -218,6 +363,10 @@ def np_simul_integerizer_ortools(
     total_hh_sub_control_index : int
     total_hh_parent_control_index : int
     timeout_in_seconds : int
+    solver_name : str
+        CBC (default) or HIGHS; see solver_options.
+    mip_abs_gap : float or None
+        Absolute MIP gap for HIGHS.
 
     Returns
     -------
@@ -396,7 +545,7 @@ def np_simul_integerizer_ortools(
                 )
                 parent_constraint_ge[c].SetCoefficient(parent_relax_ge[c], 1.0)
 
-    result_status = solver.Solve()
+    result_status, values = _solve(solver, timeout_in_seconds, solver_name, mip_abs_gap)
 
     status_text = STATUS_TEXT[result_status]
 
@@ -405,7 +554,7 @@ def np_simul_integerizer_ortools(
 
         for z in range(sub_zone_count):
             for hh in range(sample_count):
-                resid_weights_out[z, hh] = x[z, hh].solution_value()
+                resid_weights_out[z, hh] = _variable_value(x[z, hh], values)
 
         resid_weights_out = resid_weights_out.astype(np.float64)
     else:

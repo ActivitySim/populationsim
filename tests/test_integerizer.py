@@ -102,3 +102,76 @@ def test_integerizer(use_cvpxy, integerizer_quantum):
     # assert (integerized_weights.values == [
     #      1, 26, 8, 28, 18, 8, 2, 9,
     # ]).all()
+
+
+@pytest.mark.parametrize("mip_abs_gap", [None, 0.5], ids=["no_gap", "gap"])
+def test_integerizer_highs(mip_abs_gap):
+    example_dir = Path(__file__).parent.parent / "examples"
+    inject.add_injectable("configs_dir", example_dir / "example_test" / "configs")
+
+    incidence_table = pd.DataFrame(
+        {
+            "num_hh": [1, 1, 1, 1, 1, 1, 1, 1],
+            "hh_1": [1, 1, 1, 0, 0, 0, 0, 0],
+            "hh_2": [0, 0, 0, 1, 1, 1, 1, 1],
+            "p1": [1, 1, 2, 1, 0, 1, 2, 1],
+            "p2": [1, 0, 1, 0, 2, 1, 1, 1],
+            "p3": [1, 1, 0, 2, 1, 0, 2, 0],
+        }
+    )
+    float_weights = pd.Series(
+        [1.362893, 25.658290, 7.978812, 27.789651, 18.451021, 8.641589, 1.476104, 8.641589]
+    )
+    control_spec = pd.DataFrame(
+        {
+            "seed_table": ["households"] * 3 + ["persons"] * 3,
+            "target": list(incidence_table.columns),
+            "importance": [10000000, 1000, 1000, 1000, 1000, 1000],
+        }
+    )
+    control_totals = pd.Series(
+        [100, 35, 65, 91, 65, 104], index=control_spec.target.values
+    )
+
+    config.override_setting("USE_CVXPY", False)
+    config.override_setting("INTEGERIZER_SOLVER", "HIGHS")
+    config.override_setting("INTEGERIZER_MIP_ABS_GAP", mip_abs_gap)
+    integerized_weights, status = do_integerizing(
+        trace_label="label",
+        control_spec=control_spec,
+        control_totals=control_totals,
+        incidence_table=incidence_table,
+        float_weights=float_weights,
+        total_hh_control_col="num_hh",
+    )
+
+    assert status in ("OPTIMAL", "FEASIBLE")
+    assert integerized_weights.sum() == 100
+    floor = float_weights.astype(int)
+    assert ((integerized_weights - floor).isin([0, 1])).all()
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"solver_name": "GUROBI"}, "must be one of CBC, HIGHS"),
+        ({"solver_name": "CBC", "mip_abs_gap": 1.0}, "requires INTEGERIZER_SOLVER: HIGHS"),
+        ({"solver_name": "HIGHS", "use_cvxpy": True}, "OR-Tools integerizers only"),
+        ({"solver_name": "HIGHS", "mip_abs_gap": -1}, "zero or positive"),
+    ],
+)
+def test_solver_options_rejects_bad_settings(kwargs, message):
+    from populationsim.integerizing import lp_ortools
+
+    with pytest.raises(ValueError, match=message):
+        lp_ortools.solver_options(**kwargs)
+
+
+def test_solver_options_defaults_and_case():
+    from populationsim.integerizing import lp_ortools
+
+    assert lp_ortools.solver_options() == {"solver_name": "CBC", "mip_abs_gap": None}
+    assert lp_ortools.solver_options("highs", 2) == {
+        "solver_name": "HIGHS",
+        "mip_abs_gap": 2.0,
+    }

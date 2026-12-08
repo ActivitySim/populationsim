@@ -1,6 +1,7 @@
 # PopulationSim
 # See full license in LICENSE.txt.
 
+import functools
 import logging
 
 import numpy as np
@@ -56,10 +57,20 @@ class Integerizer:
         self.trace_label = trace_label
 
         # Choose the integerizer function based on configuration
-        if config.setting("USE_CVXPY", False):
+        use_cvxpy = config.setting("USE_CVXPY", False)
+        options = lp_ortools.solver_options(
+            solver_name=config.setting("INTEGERIZER_SOLVER", "CBC"),
+            mip_abs_gap=config.setting("INTEGERIZER_MIP_ABS_GAP", None),
+            use_cvxpy=use_cvxpy,
+        )
+        if use_cvxpy:
             self.integerizer_func = lp_cvx.np_integerizer_cvx
-        else:
+        elif options["solver_name"] == "CBC":
             self.integerizer_func = lp_ortools.np_integerizer_ortools
+        else:
+            self.integerizer_func = functools.partial(
+                lp_ortools.np_integerizer_ortools, **options
+            )
 
         self.timeout_in_seconds = config.setting("INTEGERIZER_TIMEOUT", 60)
         # Snapping weights to a grid before rounding makes household
