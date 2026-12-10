@@ -318,7 +318,8 @@ These settings control the functionality of the PopulationSim algorithm. The set
 |                                      |            | **True**, it also defines the global household-weight cap:                     |
 |                                      |            | ``max_expansion_factor * (total target HH / total seed HH)``. These are       |
 |                                      |            | system-wide household totals. For integerized runs, the effective integer cap |
-|                                      |            | is the ceiling of this value so the integer household total remains feasible;  |
+|                                      |            | is the floor of this value when that can meet the total household target. If   |
+|                                      |            | not, the ceiling is used so the target remains feasible;                       |
 |                                      |            | non-integerized runs use the calculated cap without rounding. The cap is on   |
 |                                      |            | each household's total weight across all child-geography                      |
 |                                      |            | zones, not a separate cap for each zone. A larger factor may be needed to      |
@@ -329,8 +330,10 @@ These settings control the functionality of the PopulationSim algorithm. The set
 
 For example, if the total target is twice the seed household count and
 ``max_expansion_factor`` is 30, the calculated global household-weight cap is
-60. For integerized runs, the effective cap is rounded up to the next integer;
-for non-integerized runs it remains 60. The factor is therefore not itself the
+60. For integerized runs, the effective cap is normally rounded down to the
+nearest integer; it is rounded up only when the floor would leave insufficient
+aggregate capacity to meet the total household target. Non-integerized runs use
+the calculated cap without rounding. The factor is therefore not itself the
 absolute household-weight cap.
 
 When hard constraints are enabled, PopulationSim first applies the effective

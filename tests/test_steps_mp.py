@@ -85,8 +85,8 @@ def test_mp_coalesce_caps_households_across_slices(monkeypatch, tmp_path):
                 "RING": [3, 3],
                 "SA3": [10, 10],
                 "TZ": [101, 101],
-                "balanced_weight": [1.6, 0.4],
-                "integer_weight": [2, 0],
+                "balanced_weight": [0.6, 0.4],
+                "integer_weight": [1, 0],
             }
         ),
         pd.DataFrame(
@@ -95,8 +95,8 @@ def test_mp_coalesce_caps_households_across_slices(monkeypatch, tmp_path):
                 "RING": [3, 3],
                 "SA3": [20, 20],
                 "TZ": [201, 201],
-                "balanced_weight": [1.6, 0.4],
-                "integer_weight": [2, 0],
+                "balanced_weight": [0.6, 0.4],
+                "integer_weight": [1, 0],
             }
         ),
     ]
@@ -107,8 +107,8 @@ def test_mp_coalesce_caps_households_across_slices(monkeypatch, tmp_path):
             store[hdf_key] = weights
 
     tables = {
-        "RING_controls": pd.DataFrame({"num_hh": [4]}, index=[3]),
-        "TZ_controls": pd.DataFrame({"num_hh": [2, 2]}, index=[101, 201]),
+        "RING_controls": pd.DataFrame({"num_hh": [2]}, index=[3]),
+        "TZ_controls": pd.DataFrame({"num_hh": [1, 1]}, index=[101, 201]),
         "incidence_table": pd.DataFrame(index=[1, 2]),
     }
 
@@ -132,7 +132,7 @@ def test_mp_coalesce_caps_households_across_slices(monkeypatch, tmp_path):
         "build_slice_rules",
         lambda slice_info, pipeline_tables: {"TZ_weights": {"slice_by": None}},
     )
-    monkeypatch.setattr(balancing, "get_max_household_weight", lambda *args: 2)
+    monkeypatch.setattr(balancing, "get_max_household_weight", lambda *args: 1)
     settings = {
         "USE_HARD_CONSTRAINTS": True,
         "NO_INTEGERIZATION_EVER": False,
@@ -167,8 +167,8 @@ def test_mp_coalesce_caps_households_across_slices(monkeypatch, tmp_path):
     )
 
     capped_weights = tables["TZ_weights"]
-    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 2
+    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 1
     assert capped_weights.groupby("TZ")["integer_weight"].sum().to_dict() == {
-        101: 2,
-        201: 2,
+        101: 1,
+        201: 1,
     }

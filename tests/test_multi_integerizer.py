@@ -306,30 +306,30 @@ def test_cap_coalesced_household_weights_reconciles_across_slices():
             "RING": [3, 3, 3, 3],
             "SA3": [10, 10, 20, 20],
             "TZ": [101, 101, 201, 201],
-            "balanced_weight": [1.6, 0.4, 1.6, 0.4],
-            "integer_weight": [2, 0, 2, 0],
+            "balanced_weight": [0.6, 0.4, 0.6, 0.4],
+            "integer_weight": [1, 0, 1, 0],
         },
     )
 
     before = coalesced_weights.pivot(
         index="hh_id", columns="SA3", values="integer_weight"
     )
-    assert before.loc[1].max() == 2
-    assert before.loc[1].sum() > 2
+    assert before.loc[1].max() == 1
+    assert before.loc[1].sum() > 1
 
     capped_weights = cap_coalesced_household_weights(
         coalesced_weights,
         household_id_col="hh_id",
         seed_geography="RING",
         sub_geography="TZ",
-        max_household_weight=2,
-        zone_household_totals=pd.Series({101: 2, 201: 2}),
+        max_household_weight=1,
+        zone_household_totals=pd.Series({101: 1, 201: 1}),
     )
 
-    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 2
+    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 1
     assert capped_weights.groupby("TZ")["integer_weight"].sum().to_dict() == {
-        101: 2,
-        201: 2,
+        101: 1,
+        201: 1,
     }
 
 

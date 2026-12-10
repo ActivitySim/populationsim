@@ -327,4 +327,32 @@ def test_max_household_weight_uses_global_seed_count(monkeypatch):
         pd.DataFrame({"total_hh": np.ones(10)}),
     )
 
-    assert max_weight == np.ceil(4 * 1100 / 28)
+    assert max_weight == np.floor(4 * 1100 / 28)
+
+
+def test_max_household_weight_rounds_up_only_when_floor_is_infeasible(monkeypatch):
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
+    monkeypatch.setattr(wrappers.inject, "get_table", lambda *_args, **_kwargs: None)
+    incidence = pd.DataFrame({"total_hh": np.ones(10)})
+
+    assert wrappers.get_max_household_weight(5, 100, incidence) == 50
+    assert wrappers.get_max_household_weight(1, 100, incidence) == 10
+    assert wrappers.get_max_household_weight(1, 105, incidence) == 11
+
+    with pytest.raises(RuntimeError, match="cannot meet the total household target"):
+        wrappers.get_max_household_weight(0.5, 105, incidence)
+
+
+def test_stm_factor_five_cap_uses_feasible_floor(monkeypatch):
+    class HouseholdCountTable:
+        def to_frame(self):
+            return pd.DataFrame({"sample_count": [28339]})
+
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
+    monkeypatch.setattr(
+        wrappers.inject,
+        "get_table",
+        lambda *_args, **_kwargs: HouseholdCountTable(),
+    )
+
+    assert wrappers.get_max_household_weight(5, 2808124, pd.DataFrame()) == 495

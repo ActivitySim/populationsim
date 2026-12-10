@@ -24,7 +24,17 @@ def get_max_household_weight(
         )
     max_weight = max_expansion_factor * float(total_households) / sample_count
     if not setting("NO_INTEGERIZATION_EVER", False):
-        return float(np.ceil(max_weight))
+        integer_cap = np.floor(max_weight)
+        if integer_cap * sample_count < total_households:
+            integer_cap = np.ceil(max_weight)
+        if integer_cap * sample_count < total_households:
+            raise RuntimeError(
+                "integer household weight cap cannot meet the total household "
+                f"target (cap: {int(integer_cap)}, seed households: "
+                f"{sample_count}, target households: {total_households}); "
+                "increase max_expansion_factor"
+            )
+        return float(integer_cap)
     return max_weight
 
 
