@@ -426,6 +426,15 @@ def setup_data_structures(settings, households, persons):
     else:
         inject.add_table("incidence_table", incidence_table)
 
+    sample_count = (
+        incidence_table["group_size"].sum()
+        if "group_size" in incidence_table
+        else len(incidence_table)
+    )
+    inject.add_table(
+        "seed_household_count", pd.DataFrame({"sample_count": [sample_count]})
+    )
+
 
 @inject.step()
 def repop_setup_data_structures(households, persons):
@@ -505,3 +514,12 @@ def repop_setup_data_structures(households, persons):
         pipeline.replace_table("incidence_table", group_incidence_table)
     else:
         pipeline.replace_table("incidence_table", incidence_table)
+
+    sample_count = (
+        incidence_table["group_size"].sum()
+        if "group_size" in incidence_table
+        else len(incidence_table)
+    )
+    pipeline.replace_table(
+        "seed_household_count", pd.DataFrame({"sample_count": [sample_count]})
+    )
