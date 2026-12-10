@@ -342,6 +342,9 @@ minimum-cost flow:
 
 * Each zone keeps its target household control total, including when a detailed
   control integerization falls back to smart rounding.
+* In multiprocessing runs, the cap is reconciled again after worker weight
+  tables have been coalesced, so a household represented in multiple slices is
+  checked against its combined weight across those slices.
 * Each household-zone weight starts at the floor of its balanced weight. The
   reconciliation first removes any floor units needed to meet a zone's target
   household total, starting with the smallest fractional remainders. The flow

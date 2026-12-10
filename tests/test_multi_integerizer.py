@@ -299,6 +299,63 @@ def test_cap_coalesced_household_weights_reconciles_worker_roundups():
     assert capped_weights.groupby("TAZ")["integer_weight"].sum().tolist() == [1, 1]
 
 
+def test_cap_coalesced_household_weights_reconciles_across_slices():
+    coalesced_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2, 1, 2],
+            "RING": [3, 3, 3, 3],
+            "SA3": [10, 10, 20, 20],
+            "TZ": [101, 101, 201, 201],
+            "balanced_weight": [1.6, 0.4, 1.6, 0.4],
+            "integer_weight": [2, 0, 2, 0],
+        },
+    )
+
+    before = coalesced_weights.pivot(
+        index="hh_id", columns="SA3", values="integer_weight"
+    )
+    assert before.loc[1].max() == 2
+    assert before.loc[1].sum() > 2
+
+    capped_weights = cap_coalesced_household_weights(
+        coalesced_weights,
+        household_id_col="hh_id",
+        seed_geography="RING",
+        sub_geography="TZ",
+        max_household_weight=2,
+        zone_household_totals=pd.Series({101: 2, 201: 2}),
+    )
+
+    assert capped_weights.groupby("hh_id")["integer_weight"].sum().max() == 2
+    assert capped_weights.groupby("TZ")["integer_weight"].sum().to_dict() == {
+        101: 2,
+        201: 2,
+    }
+
+
+def test_cap_coalesced_household_weights_raises_when_cap_is_infeasible():
+    coalesced_weights = pd.DataFrame(
+        {
+            "hh_id": [1, 2, 1, 2],
+            "RING": [3, 3, 3, 3],
+            "SA3": [10, 10, 20, 20],
+            "TZ": [101, 101, 201, 201],
+            "balanced_weight": [0.5, 0.5, 0.5, 0.5],
+            "integer_weight": [1, 1, 1, 1],
+        },
+    )
+
+    with pytest.raises(RuntimeError, match="could not enforce the hard household"):
+        cap_coalesced_household_weights(
+            coalesced_weights,
+            household_id_col="hh_id",
+            seed_geography="RING",
+            sub_geography="TZ",
+            max_household_weight=1,
+            zone_household_totals=pd.Series({101: 2, 201: 2}),
+        )
+
+
 @pytest.mark.parametrize(
     "use_cvpxy",
     [True, False],
