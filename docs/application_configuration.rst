@@ -310,20 +310,20 @@ These settings control the functionality of the PopulationSim algorithm. The set
 | USE_CVXPY                            | True/False | A third-party solver is used for integerization - CVXPY or or-tools |br|        |
 |                                      |            | **CVXPY** is currently not available for Windows                                |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
-| USE_HARD_CONSTRAINTS                 | True/False | When **True**, expansion upper bounds are enforced as hard bounds, and the     |
-|                                      |            | integer household weights are capped as described below. When **False**, this  |
+| USE_HARD_CONSTRAINTS                 | True/False | When **True**, expansion upper bounds are enforced as hard bounds, and the      |
+|                                      |            | integer household weights are capped as described below. When **False**, this   |
 |                                      |            | hard cap and its integerization reconciliation are not applied.                 |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
-| max_expansion_factor                 | > 0        | Maximum household expansion factor. With **USE_HARD_CONSTRAINTS** set to       |
-|                                      |            | **True**, it also defines the global household-weight cap:                     |
-|                                      |            | ``max_expansion_factor * (total target HH / total seed HH)``. These are       |
-|                                      |            | system-wide household totals. For integerized runs, the effective integer cap |
-|                                      |            | is the floor of this value when that can meet the total household target. If   |
-|                                      |            | not, the ceiling is used so the target remains feasible;                       |
-|                                      |            | non-integerized runs use the calculated cap without rounding. The cap is on   |
-|                                      |            | each household's total weight across all child-geography                      |
-|                                      |            | zones, not a separate cap for each zone. A larger factor may be needed to      |
-|                                      |            | represent rare household configurations or targets much larger than the seed. |
+| max_expansion_factor                 | > 0        | Maximum household expansion factor. With **USE_HARD_CONSTRAINTS** set to        |
+|                                      |            | **True**, it also defines the global household-weight cap:                      |
+|                                      |            | ``max_expansion_factor * (total target HH / total seed HH)``. These are         |
+|                                      |            | system-wide household totals. For integerized runs, the effective integer cap   |
+|                                      |            | is the floor of this value when that can meet the total household target. If    |
+|                                      |            | not, the ceiling is used so the target remains feasible;                        |
+|                                      |            | non-integerized runs use the calculated cap without rounding. The cap is on     |
+|                                      |            | each household's total weight across all child-geography                        |
+|                                      |            | zones, not a separate cap for each zone. A larger factor may be needed to       |
+|                                      |            | represent rare household configurations or targets much larger than the seed.   |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
 | MAX_BALANCE_ITERATIONS_SIMULTANEOUS  | Integer    | Number of list balancer iterations.  The default may be more than is needed.    |
 +--------------------------------------+------------+---------------------------------------------------------------------------------+
