@@ -13,6 +13,11 @@ from populationsim.core import inject
 
 logger = logging.getLogger(__name__)
 
+# Setting names PopulationSim used to read, mapped to the names it reads now.
+RENAMED_SETTINGS = {
+    "INTEGIZER_TIMEOUT": "INTEGERIZER_TIMEOUT",
+}
+
 """
     default injectables
 """
@@ -85,7 +90,38 @@ def settings(settings_file_name):
             stacklevel=2,
         )
 
+    warn_renamed_settings(settings_dict)
+
     return settings_dict
+
+
+def warn_renamed_settings(settings_dict):
+    """Warn when a settings file still uses a setting name PopulationSim no longer reads.
+
+    The old name is ignored, not translated. Each warning goes to the log and is
+    raised as a UserWarning, so it shows up in console runs and in test output.
+
+    Parameters
+    ----------
+    settings_dict : dict
+        Settings as read from settings.yaml.
+    """
+    for old_name, new_name in RENAMED_SETTINGS.items():
+        if old_name not in settings_dict:
+            continue
+        if new_name in settings_dict:
+            in_effect = (
+                f"{new_name} is set to {settings_dict[new_name]!r} and is used instead"
+            )
+        else:
+            in_effect = f"{new_name} is not set, so its default is used"
+        message = (
+            f"settings.yaml sets {old_name}, which PopulationSim no longer reads; "
+            f"the value {settings_dict[old_name]!r} is ignored. {in_effect}. "
+            f"Rename {old_name} to {new_name}."
+        )
+        logger.warning(message)
+        warnings.warn(message, UserWarning, stacklevel=2)
 
 
 # def testing():
