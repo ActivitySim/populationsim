@@ -7,7 +7,7 @@ import numpy.testing as npt
 import pytest
 import time
 
-from populationsim.balancing import ListBalancer
+from populationsim.balancing import ListBalancer, wrappers
 from populationsim.balancing.balancers import (
     np_balancer_py,
     np_simul_balancer_py,
@@ -253,3 +253,106 @@ def test_simul_balancer_compare_numba_vs_py(dtype):
     assert s_numba["converged"], "Numba version did not converge"
     assert s_py["converged"], "Python version did not converge"
     # assert duration_numba < duration_py, "Numba version not at least 1x faster"
+
+
+@pytest.mark.parametrize("use_hard_constraints", [True, False])
+def test_hard_constraint_upper_bound_uses_average_expansion(
+    monkeypatch, use_hard_constraints
+):
+    captured = {}
+
+    class CapturingBalancer:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def balance(self):
+            return None, None, None
+
+    monkeypatch.setattr(wrappers, "ListBalancer", CapturingBalancer)
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: DEFAULT_MAX_ITERATIONS)
+    monkeypatch.setattr(
+        wrappers.inject, "get_table", lambda *_args, **_kwargs: None
+    )
+
+    household_count = 100
+    initial_weights = pd.Series([1000.0] + [1.0] * (household_count - 1))
+    control_totals = pd.Series({"total_hh": 1000.0})
+    incidence = pd.DataFrame({"total_hh": np.ones(household_count)})
+    control_spec = pd.DataFrame({"target": ["total_hh"], "importance": [1.0]})
+    assert wrappers.get_max_household_weight(50, 5100, incidence) == 2550
+    assert (
+        wrappers.get_max_household_weight(
+            50, 5100, pd.DataFrame({"group_size": [40, 60]})
+        )
+        == 2550
+    )
+
+    wrappers.do_balancing(
+        control_spec=control_spec,
+        total_hh_control_col="total_hh",
+        max_expansion_factor=50,
+        min_expansion_factor=None,
+        absolute_upper_bound=None,
+        absolute_lower_bound=None,
+        incidence_df=incidence,
+        control_totals=control_totals,
+        initial_weights=initial_weights,
+        use_hard_constraints=use_hard_constraints,
+        use_numba=False,
+        numba_precision="float64",
+        max_household_weight=2550,
+    )
+
+    if use_hard_constraints:
+        assert captured["ub_weights"].max() == 2550
+    else:
+        assert captured["ub_weights"].max() > 2550
+
+
+def test_max_household_weight_uses_global_seed_count(monkeypatch):
+    class HouseholdCountTable:
+        def to_frame(self):
+            return pd.DataFrame({"sample_count": [28]})
+
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
+    monkeypatch.setattr(
+        wrappers.inject,
+        "get_table",
+        lambda *_args, **_kwargs: HouseholdCountTable(),
+    )
+
+    max_weight = wrappers.get_max_household_weight(
+        4,
+        1100,
+        pd.DataFrame({"total_hh": np.ones(10)}),
+    )
+
+    assert max_weight == np.floor(4 * 1100 / 28)
+
+
+def test_max_household_weight_rounds_up_only_when_floor_is_infeasible(monkeypatch):
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
+    monkeypatch.setattr(wrappers.inject, "get_table", lambda *_args, **_kwargs: None)
+    incidence = pd.DataFrame({"total_hh": np.ones(10)})
+
+    assert wrappers.get_max_household_weight(5, 100, incidence) == 50
+    assert wrappers.get_max_household_weight(1, 100, incidence) == 10
+    assert wrappers.get_max_household_weight(1, 105, incidence) == 11
+
+    with pytest.raises(RuntimeError, match="cannot meet the total household target"):
+        wrappers.get_max_household_weight(0.5, 105, incidence)
+
+
+def test_stm_factor_five_cap_uses_feasible_floor(monkeypatch):
+    class HouseholdCountTable:
+        def to_frame(self):
+            return pd.DataFrame({"sample_count": [28339]})
+
+    monkeypatch.setattr(wrappers, "setting", lambda *_args: False)
+    monkeypatch.setattr(
+        wrappers.inject,
+        "get_table",
+        lambda *_args, **_kwargs: HouseholdCountTable(),
+    )
+
+    assert wrappers.get_max_household_weight(5, 2808124, pd.DataFrame()) == 495

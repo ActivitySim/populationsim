@@ -139,6 +139,244 @@ def reshape_result(
     return integer_weights_df
 
 
+def cap_household_weights(
+    integerized_weights_df,
+    float_weights,
+    sub_geography,
+    max_household_weight,
+    group_sizes=None,
+    zone_household_totals=None,
+):
+    """Reallocate zone-level round-ups without exceeding the household weight cap."""
+    from ortools.graph.python import min_cost_flow
+
+    household_id_col = float_weights.index.name
+    zone_ids = list(float_weights.columns)
+    float_values = float_weights.to_numpy(dtype=np.float64)
+    floor_values = np.floor(float_values).astype(np.int64)
+    integer_values = (
+        integerized_weights_df.pivot(
+            index=household_id_col,
+            columns=sub_geography,
+            values="integer_weight",
+        )
+        .reindex(index=float_weights.index, columns=zone_ids, fill_value=0)
+        .to_numpy(dtype=np.int64)
+    )
+    previously_rounded_up = np.clip(integer_values - floor_values, 0, 1)
+    eligible_cells = set(
+        integerized_weights_df[[household_id_col, sub_geography]].itertuples(
+            index=False, name=None
+        )
+    )
+
+    household_weight_limit = int(np.floor(max_household_weight))
+    if group_sizes is not None:
+        household_weight_limits = (
+            group_sizes.reindex(float_weights.index).to_numpy(dtype=np.int64)
+            * household_weight_limit
+        )
+    else:
+        household_weight_limits = np.full(
+            len(float_weights.index), household_weight_limit, dtype=np.int64
+        )
+
+    if zone_household_totals is None:
+        zone_integer_totals = integer_values.sum(axis=0)
+    else:
+        zone_integer_totals = np.rint(
+            zone_household_totals.reindex(zone_ids, fill_value=0).to_numpy(
+                dtype=np.float64
+            )
+        ).astype(np.int64)
+    base_values = floor_values.copy()
+    zone_residual_demand = zone_integer_totals - base_values.sum(axis=0)
+    for zone_idx, demand in enumerate(zone_residual_demand):
+        if demand >= 0:
+            continue
+        candidates = [
+            household_idx
+            for household_idx in range(len(float_weights.index))
+            if base_values[household_idx, zone_idx] > 0
+            and (
+                float_weights.index[household_idx],
+                zone_ids[zone_idx],
+            )
+            in eligible_cells
+        ]
+        candidates.sort(
+            key=lambda household_idx: (
+                float_values[household_idx, zone_idx]
+                - floor_values[household_idx, zone_idx],
+                -previously_rounded_up[household_idx, zone_idx],
+            )
+        )
+        to_remove = int(-demand)
+        for household_idx in candidates:
+            removed = min(to_remove, int(base_values[household_idx, zone_idx]))
+            base_values[household_idx, zone_idx] -= removed
+            to_remove -= removed
+            if not to_remove:
+                break
+        if to_remove:
+            raise RuntimeError(
+                "target zone household total is below the available household weights"
+            )
+        zone_residual_demand[zone_idx] = 0
+
+    household_residual_capacity = household_weight_limits - base_values.sum(axis=1)
+    if (household_residual_capacity < 0).any():
+        raise RuntimeError(
+            "balanced household weights exceed the hard household weight limit"
+        )
+
+    zone_count, household_count = float_values.shape[1], float_values.shape[0]
+    total_demand = int(zone_residual_demand.sum())
+    if not total_demand:
+        reconciled_weights = pd.DataFrame(
+            base_values.T,
+            index=zone_ids,
+            columns=float_weights.index,
+        )
+        result = integerized_weights_df.copy()
+        for zone_id in zone_ids:
+            zone_mask = result[sub_geography] == zone_id
+            result.loc[zone_mask, "integer_weight"] = result.loc[
+                zone_mask, household_id_col
+            ].map(reconciled_weights.loc[zone_id])
+        return result
+
+    source = 0
+    zone_start = 1
+    household_start = zone_start + zone_count
+    sink = household_start + household_count
+    flow = min_cost_flow.SimpleMinCostFlow()
+
+    arc_to_cell = {}
+    for zone_idx, demand in enumerate(zone_residual_demand):
+        zone_node = zone_start + zone_idx
+        flow.add_arc_with_capacity_and_unit_cost(source, zone_node, int(demand), 0)
+        for household_idx in range(household_count):
+            if (
+                float_weights.index[household_idx],
+                zone_ids[zone_idx],
+            ) not in eligible_cells:
+                continue
+            cell_capacity = (
+                household_weight_limits[household_idx]
+                - base_values[household_idx, zone_idx]
+            )
+            if cell_capacity <= 0:
+                continue
+            fraction = float_values[household_idx, zone_idx] - floor_values[
+                household_idx, zone_idx
+            ]
+            already_selected = previously_rounded_up[household_idx, zone_idx]
+            score = fraction + already_selected
+            cost = int(round((2.0 - score) * 1_000_000))
+            arc = flow.add_arc_with_capacity_and_unit_cost(
+                zone_node, household_start + household_idx, 1, cost
+            )
+            arc_to_cell[arc] = (household_idx, zone_idx)
+            if cell_capacity > 1:
+                arc = flow.add_arc_with_capacity_and_unit_cost(
+                    zone_node,
+                    household_start + household_idx,
+                    int(cell_capacity - 1),
+                    2_000_001,
+                )
+                arc_to_cell[arc] = (household_idx, zone_idx)
+
+    for household_idx, capacity in enumerate(household_residual_capacity):
+        flow.add_arc_with_capacity_and_unit_cost(
+            household_start + household_idx, sink, int(capacity), 0
+        )
+
+    flow.set_node_supply(source, total_demand)
+    flow.set_node_supply(sink, -total_demand)
+    if total_demand and flow.solve() != flow.OPTIMAL:
+        zone_candidate_counts = [
+            sum(
+                (household_id, zone_id) in eligible_cells
+                for household_id in float_weights.index
+            )
+            for zone_id in zone_ids
+        ]
+        zone_shortfalls = [
+            (zone_ids[i], int(zone_residual_demand[i]), zone_candidate_counts[i])
+            for i in range(len(zone_ids))
+            if zone_residual_demand[i] > zone_candidate_counts[i]
+        ]
+        raise RuntimeError(
+            "could not enforce the hard household weight limit while preserving "
+            "zone household totals "
+            f"(round-ups needed: {total_demand}, remaining household capacity: "
+            f"{int(household_residual_capacity.sum())}, zones exceeding available "
+            f"cells: {zone_shortfalls[:10]})"
+        )
+
+    residual_allocations = np.zeros_like(floor_values.T)
+    for arc, (household_idx, zone_idx) in arc_to_cell.items():
+        residual_allocations[zone_idx, household_idx] += flow.flow(arc)
+
+    reconciled_weights = pd.DataFrame(
+        base_values.T + residual_allocations,
+        index=zone_ids,
+        columns=float_weights.index,
+    )
+    result = integerized_weights_df.copy()
+    for zone_id in zone_ids:
+        zone_mask = result[sub_geography] == zone_id
+        result.loc[zone_mask, "integer_weight"] = result.loc[
+            zone_mask, household_id_col
+        ].map(reconciled_weights.loc[zone_id])
+
+    return result
+
+
+def cap_coalesced_household_weights(
+    integerized_weights_df,
+    household_id_col,
+    seed_geography,
+    sub_geography,
+    max_household_weight,
+    group_sizes=None,
+    zone_household_totals=None,
+):
+    """Reconcile integer weights after multiprocessing has coalesced zone slices."""
+    if integerized_weights_df.empty:
+        return integerized_weights_df.copy()
+
+    if seed_geography in integerized_weights_df:
+        seed_groups = integerized_weights_df.groupby(seed_geography, sort=False)
+        weight_groups = (group for _, group in seed_groups)
+    else:
+        weight_groups = (integerized_weights_df,)
+
+    capped_groups = []
+    for seed_weights_df in weight_groups:
+        float_weights = (
+            seed_weights_df.pivot(
+                index=household_id_col,
+                columns=sub_geography,
+                values="balanced_weight",
+            )
+            .fillna(0)
+        )
+        capped_groups.append(
+            cap_household_weights(
+                seed_weights_df,
+                float_weights,
+                sub_geography,
+                max_household_weight,
+                group_sizes=group_sizes,
+                zone_household_totals=zone_household_totals,
+            )
+        )
+
+    return pd.concat(capped_groups, ignore_index=True)
+
+
 def do_integerizing(
     trace_label,
     control_spec,

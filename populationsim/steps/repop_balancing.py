@@ -10,7 +10,7 @@ from populationsim.core.helper import (
     weight_table_name,
     get_weight_table,
 )
-from populationsim.balancing import do_balancing
+from populationsim.balancing import do_balancing, get_max_household_weight
 from populationsim.integerizing import do_integerizing
 
 
@@ -59,6 +59,15 @@ def repop_balancing(settings, crosswalk, control_spec, incidence_table):
     absolute_upper_bound = settings.get("absolute_upper_bound", None)
     absolute_lower_bound = settings.get("absolute_lower_bound", None)
     hard_constraints = settings.get("USE_HARD_CONSTRAINTS", False)
+    max_household_weight = (
+        get_max_household_weight(
+            max_expansion_factor,
+            seed_controls_df[total_hh_control_col].sum(),
+            incidence_df,
+        )
+        if hard_constraints
+        else None
+    )
     use_numba = settings.get("USE_NUMBA", False)
     numba_precision = settings.get("NUMBA_PRECISION", "float64")
 
@@ -117,6 +126,7 @@ def repop_balancing(settings, crosswalk, control_spec, incidence_table):
                 use_hard_constraints=hard_constraints,
                 use_numba=use_numba,
                 numba_precision=numba_precision,
+                max_household_weight=max_household_weight,
             )
 
             logger.info(
